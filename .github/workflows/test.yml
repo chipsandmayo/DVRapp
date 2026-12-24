@@ -35,6 +35,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb shell settings put secure immersive_mode_confirmations confirmed
+            adb shell settings put global hide_error_dialogs 1
+            sleep 40
             adb logcat -c
             ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.code=$CODE || touch failed
             mkdir -p shots && adb pull /sdcard/Download shots || true
