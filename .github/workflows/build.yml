@@ -1,0 +1,58 @@
+name: Build & release app
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      # SIGNING_KEY is "password:base64 of the key file". Every version must be signed with the same key,
+      # or phones refuse the update.
+      - name: Prepare signing key
+        id: key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "::add-mask::${SIGNING_KEY%%:*}"
+            printf '%s' "${SIGNING_KEY#*:}" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.jks"
+            keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "${SIGNING_KEY%%:*}" -alias dvrapp > /dev/null
+            echo "SIGNING_PASSWORD=${SIGNING_KEY%%:*}" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Not released, because the SIGNING_KEY secret is missing. See README.md."
+          fi
+
+      - name: Test and build
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          SIGNING_STORE_FILE: ${{ runner.temp }}/release.jks
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null
+          sh tools/make_samples.sh
+          SAMPLES="$PWD/samples" ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk CameraDVR.apk
+
+      - name: Publish release
+        if: steps.key.outputs.ready == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: CameraDVR app 1.0.${{ github.run_number }}
+          body: "To install, download CameraDVR.apk on your phone and open it. If you already have the app, use Settings > Check for updates."
+          files: CameraDVR.apk
+          make_latest: true

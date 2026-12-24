@@ -1,0 +1,50 @@
+name: Try the app on an emulator
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Start the stand-in server
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg python3-aiohttp > /dev/null
+          sh tools/make_samples.sh
+          nohup /usr/bin/python3 tools/mock_server.py > server.log 2>&1 &
+          echo "CODE=$(openssl x509 -in samples/cert.pem -outform der | sha256sum | cut -c1-20 | tr a-f A-F | sed 's/..../&-/g;s/-$//')" >> "$GITHUB_ENV"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb logcat -c
+            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.code=$CODE || touch failed
+            mkdir -p shots && adb pull /sdcard/Download shots || true
+            adb logcat -d -v brief '*:W' | grep -iE 'dvrapp|AndroidRuntime|TestRunner|System.err' | tail -150 > shots/logcat.txt || true
+            tail -40 server.log
+            test ! -e failed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: |
+            shots
+            server.log
+            app/build/reports/androidTests
