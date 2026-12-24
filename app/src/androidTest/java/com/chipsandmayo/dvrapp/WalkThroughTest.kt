@@ -109,7 +109,6 @@ class WalkThroughTest {
         tap("Check for updates")
         Thread.sleep(4000)
         shot("7-update")
-        find("Sign out")
         device.findObject(By.scrollable(true))?.scroll(androidx.test.uiautomator.Direction.DOWN, 1f)
         tap("Sign out")
         find("Use a different server")

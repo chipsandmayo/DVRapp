@@ -27,6 +27,7 @@ object UpdateManager {
         conn.connectTimeout = 15_000
         conn.readTimeout = 15_000
         try {
+            if (conn.responseCode == 404) return@withContext Release(0, "", DOWNLOAD_URL, "") // Nothing released yet.
             if (conn.responseCode != 200) error("GitHub returned ${conn.responseCode}")
             val json = JSONObject(conn.inputStream.bufferedReader().readText())
             val tag = json.getString("tag_name")
