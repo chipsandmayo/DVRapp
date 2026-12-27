@@ -93,15 +93,15 @@ fun LiveScreen(model: Model, open: (String) -> Unit) {
 }
 
 @Composable
-private fun CameraLabel(camera: Camera, modifier: Modifier = Modifier) = Row(
+private fun CameraLabel(camera: Camera, modifier: Modifier = Modifier, showSwitch: Boolean = true) = Row(
     modifier.background(Night.copy(alpha = .78f), RoundedCornerShape(5.dp)).padding(10.dp, 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
 ) {
     Text(camera.name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (camera.live && camera.recording) {
         Box(Modifier.size(9.dp).background(Rec, CircleShape))
         Text(if (camera.moving) "Rec, motion" else "Rec", color = MaterialTheme.colorScheme.error)
-    } else if (camera.live && camera.armed) Text("Waiting for motion", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (camera.switchable && !camera.alertsOn) Text("Alerts off", Modifier.background(Off, RoundedCornerShape(4.dp)).padding(6.dp, 0.dp), color = Color.White)
+    } else if (camera.live && camera.armed) Text("Waiting for motion", Modifier.weight(2f, fill = false), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (showSwitch && camera.switchable && !camera.alertsOn) Text("Alerts off", Modifier.background(Off, RoundedCornerShape(4.dp)).padding(6.dp, 0.dp), color = Color.White)
 }
 
 /** One camera's video, kept in proportion, with a message whenever there's no picture. */
@@ -188,7 +188,7 @@ fun CameraScreen(model: Model, camera: Camera, close: () -> Unit) {
         if (controls) Column(Modifier.safeDrawingPadding().padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(close, Modifier.background(Night.copy(alpha = .78f), CircleShape)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                CameraLabel(camera, Modifier.weight(1f, fill = false))
+                CameraLabel(camera, Modifier.weight(1f, fill = false), showSwitch = false)
                 CameraSwitch(model, camera)
             }
         }
