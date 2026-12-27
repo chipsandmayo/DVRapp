@@ -31,7 +31,7 @@ async def logout(r): return web.Response(status=204)
 
 async def status(r):
     def cam(id, name, **more): return {"id": id, "name": name, "dvr": "Home", "state": "live", "message": None, "recording": False, "armed": False, "moving": False, **more}
-    return web.json_response({"user": {"id": "1", "name": "Anna", "admin": False, "recordings": True}, "dvrs": 1,
+    return web.json_response({"user": {"id": "1", "name": "Anna", "admin": False, "recordings": True, "alerts": True}, "dvrs": 1,
                               "cameras": [cam("d.door", "Front door", recording=True), cam("d.garage", "Garage", armed=True),
                                           cam("d.shed", "Shed", state="error", message="The camera didn't answer in time.")]})
 
@@ -66,6 +66,26 @@ async def live(r):
     return ws
 
 
+def now(): return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+
+async def alerts(r):
+    """Something moves at the front door six seconds after a phone starts listening."""
+    ws = web.WebSocketResponse()
+    await ws.prepare(r)
+    await ws.send_json({"newest": 7})
+    async def later():
+        await asyncio.sleep(6)
+        if int(r.query.get("after", 7)) <= 7: await ws.send_json({"id": 8, "camera": "d.door", "name": "Front door", "at": (now() - datetime.timedelta(seconds=150)).isoformat().replace("+00:00", "Z")})
+    task = asyncio.create_task(later())
+    async for _ in ws: pass
+    task.cancel()
+    return ws
+
+
+async def picture(r): return web.FileResponse("samples/alert.jpg")
+
+
 async def recordings(r):
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     def clip(minutes):
@@ -79,7 +99,7 @@ async def recording(r): return web.FileResponse("samples/clip.mp4")
 
 app = web.Application(middlewares=[check])
 app.add_routes([web.get("/api/session", session), web.post("/api/login", login), web.post("/api/logout", logout), web.get("/api/status", status), web.get("/api/cameras/{key}/live", live),
-                web.get("/api/recordings", recordings), web.get("/api/recordings/{key}/{file}", recording), web.get("/api/recordings/{key}/{file}/convert", recording)])
+                web.get("/api/alerts/live", alerts), web.get("/api/alerts/{id}/picture", picture), web.get("/api/recordings", recordings), web.get("/api/recordings/{key}/{file}", recording), web.get("/api/recordings/{key}/{file}/convert", recording)])
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 tls.load_cert_chain("samples/cert.pem", "samples/key.pem")
 web.run_app(app, port=8443, ssl_context=tls, print=None)

@@ -132,8 +132,8 @@ class Fmp4 {
             var length = 0
             repeat(lengthSize) { length = (length shl 8) or (b[at++].toInt() and 0xFF) }
             require(length >= 0 && at + length <= end) { "Broken video data" }
-            out.write(START)
-            out.write(b, at, length)
+            // The server blanks out some repeated settings with filler. There's no need to trouble the decoder with it.
+            if (length > 0 && !(format?.mime == "video/avc" && b[at].toInt() and 31 == 12)) { out.write(START); out.write(b, at, length) }
             at += length
         }
         return out.toByteArray()

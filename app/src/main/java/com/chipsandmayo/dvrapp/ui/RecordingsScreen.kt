@@ -142,11 +142,27 @@ fun RecordingsScreen(model: Model) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
     LaunchedEffect(player) { while (true) { playing?.let { position = it.clip.start + it.offset + player.currentPosition }; delay(250) } }
 
+    // Opened from an alert: go to that camera and day, and play from just before the movement.
+    val target = model.target
+    LaunchedEffect(target) {
+        if (target?.time == null) return@LaunchedEffect
+        cameraId = target.camera
+        day = Instant.ofEpochMilli(target.time).atZone(zone).toLocalDate().toEpochDay()
+        delay(30_000) // Give up if there's no recording of it, so it doesn't start playing much later.
+        model.target = null
+    }
+    LaunchedEffect(target, clips, camera?.id) {
+        if (target?.time == null || camera?.id != target.camera) return@LaunchedEffect
+        val at = target.time - 5_000
+        (clips.find { target.time >= it.start && target.time <= it.end + 5_000 })?.let { model.target = null; play(it, maxOf(at, it.start)) }
+    }
+
     if (camera == null) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("No cameras yet.") }; return }
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().heightIn(max = 420.dp).aspectRatio(16 / 9f, matchHeightConstraintsFirst = true).background(Night).align(Alignment.CenterHorizontally), Alignment.Center) {
             if (playing != null) AndroidView({ PlayerView(it).apply { setShowNextButton(false); setShowPreviousButton(false); keepScreenOn = true } }, Modifier.fillMaxSize().testTag("player"), update = { it.player = player })
+            if (model.showTime && playing != null && !playError) TimeStamp(position, Modifier.align(Alignment.TopEnd).padding(8.dp))
             if (playing == null || playError) Text(if (playError) "This recording can't be played. It may have been deleted." else "Choose a time below", Modifier.background(Night).padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
 

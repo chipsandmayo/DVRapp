@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,6 +63,13 @@ private fun Home(model: Model) {
     var tab by rememberSaveable { mutableStateOf(Tab.Live) }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Follow a tapped alert once the camera list is in.
+    LaunchedEffect(model.target, model.loaded) {
+        val t = model.target ?: return@LaunchedEffect
+        if (!model.loaded) return@LaunchedEffect
+        if (t.time != null && model.person?.recordings == true) { open = null; tab = Tab.Recordings } else { open = t.camera; model.target = null }
+    }
+
     val camera = open?.let { id -> model.cameras.find { it.id == id } }
     if (camera != null) {
         BackHandler { open = null }
@@ -88,6 +96,7 @@ private fun Home(model: Model) {
     ) { space ->
         Column(Modifier.padding(space).fillMaxSize()) {
             model.problem?.let { Text(it, Modifier.fillMaxWidth().background(Color(0xFF46351A)).padding(16.dp, 10.dp), color = Color(0xFFFFE2AE)) }
+            if (tab == Tab.Live && model.offerAlerts && model.person?.alerts == true) AlertsOffer(model)
             when (tab) {
                 Tab.Live -> LiveScreen(model) { open = it }
                 Tab.Recordings -> RecordingsScreen(model)

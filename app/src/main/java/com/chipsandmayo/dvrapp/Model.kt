@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.chipsandmayo.dvrapp.alerts.AlertService
 import com.chipsandmayo.dvrapp.net.Camera
 import com.chipsandmayo.dvrapp.net.DataSaver
 import com.chipsandmayo.dvrapp.net.Person
@@ -45,6 +46,17 @@ class Model(app: Application) : AndroidViewModel(app) {
     private var metered by mutableStateOf(network.isActiveNetworkMetered)
     val saving get() = when (dataSaver) { DataSaver.Always -> true; DataSaver.Never -> false; DataSaver.Auto -> metered }
 
+    var alerts by mutableStateOf(saved.alerts)
+        private set
+    var offerAlerts by mutableStateOf(!saved.alertsOffered && !saved.alerts)
+        private set
+    var showTime by mutableStateOf(saved.showTime)
+        private set
+
+    /** Where a tapped alert leads: live video, or the recording if there's a time. */
+    data class Target(val camera: String, val time: Long?)
+    var target by mutableStateOf<Target?>(null)
+
     val addresses get() = saved.addresses
     val lastName get() = saved.name
 
@@ -56,6 +68,7 @@ class Model(app: Application) : AndroidViewModel(app) {
     init {
         network.registerDefaultNetworkCallback(watcher)
         if (saved.addresses.isNotEmpty()) open()
+        AlertService.update(app)
     }
 
     override fun onCleared() = network.unregisterNetworkCallback(watcher)
@@ -101,6 +114,7 @@ class Model(app: Application) : AndroidViewModel(app) {
         saved.name = name.trim()
         clear()
         stage = Stage.Ready
+        AlertService.update(getApplication())
     }
 
     fun signOut() {
@@ -108,10 +122,20 @@ class Model(app: Application) : AndroidViewModel(app) {
         saved.token = null
         clear()
         stage = Stage.SignIn
+        AlertService.update(getApplication())
         viewModelScope.launch { c?.signOut() }
     }
 
     private fun clear() { person = null; cameras = emptyList(); loaded = false; problem = null }
+
+    fun chooseAlerts(on: Boolean) {
+        saved.alerts = on; saved.alertsOffered = true
+        if (on) saved.lastAlert = -1 // Only from now on.
+        alerts = on; offerAlerts = false
+        AlertService.update(getApplication())
+    }
+
+    fun chooseShowTime(on: Boolean) { saved.showTime = on; showTime = on }
 
     fun chooseDataSaver(value: DataSaver) { saved.dataSaver = value; dataSaver = value }
 

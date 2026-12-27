@@ -29,6 +29,21 @@ class Saved(context: Context) {
     var dataSaver: DataSaver
         get() = DataSaver.entries.find { it.name == prefs.getString("saver", null) } ?: DataSaver.Auto
         set(value) = prefs.edit().putString("saver", value.name).apply()
+    /** Whether this phone should show motion alerts. */
+    var alerts: Boolean
+        get() = prefs.getBoolean("alerts", false)
+        set(value) = prefs.edit().putBoolean("alerts", value).apply()
+    /** Whether the person has been offered alerts, so they're only asked once. */
+    var alertsOffered: Boolean
+        get() = prefs.getBoolean("offered", false)
+        set(value) = prefs.edit().putBoolean("offered", value).apply()
+    /** Number of the last alert shown. -1 before the first connection. */
+    var lastAlert: Long
+        get() = prefs.getLong("lastAlert", -1)
+        set(value) = prefs.edit().putLong("lastAlert", value).apply()
+    var showTime: Boolean
+        get() = prefs.getBoolean("showTime", true)
+        set(value) = prefs.edit().putBoolean("showTime", value).apply()
     var token: String?
         get() = prefs.getString("token", null)?.let { try { decrypt(it) } catch (e: GeneralSecurityException) { null } catch (e: IllegalArgumentException) { null } }
         set(value) = prefs.edit().putString("token", value?.let(::encrypt)).apply()

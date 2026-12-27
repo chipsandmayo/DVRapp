@@ -26,6 +26,7 @@ class LivePlayer(
     private val surface: Surface,
     private val onSize: (Int, Int) -> Unit,
     private val onPlaying: (Boolean) -> Unit,
+    private val onFrame: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var closed = false
@@ -108,7 +109,8 @@ class LivePlayer(
 
                 val info = MediaCodec.BufferInfo()
                 var next: Frame? = null
-                var startedAt = 0L // Clock time that matches video time zero. 0 means not set.
+                var startedAt = 0L // Clock time that matches video time zero.
+                var catchingUp = true
                 while (!stopped) {
                     if (next == null) next = frames.poll(if (shown) 5 else 15, TimeUnit.MILLISECONDS)
                     next?.let { frame ->
@@ -122,17 +124,20 @@ class LivePlayer(
                     val out = codec.dequeueOutputBuffer(info, 2_000)
                     if (out < 0) continue
 
-                    // Frames are shown a moment late, which hides small delays on the network.
-                    // Anything well behind, such as the first burst, is shown at once to catch up.
+                    // Frames that are behind, such as the first burst, are shown at once until the video has caught up.
+                    // After that each is shown a moment late, which hides small delays on the network.
                     val now = System.nanoTime() / 1000
-                    if (newest - info.presentationTimeUs > 700_000) startedAt = 0
-                    else {
+                    val behind = newest - info.presentationTimeUs
+                    if (behind > 400_000) catchingUp = true
+                    if (catchingUp && behind <= 100_000) { catchingUp = false; startedAt = now + SMOOTHING - info.presentationTimeUs }
+                    if (!catchingUp) {
                         val due = startedAt + info.presentationTimeUs
-                        if (startedAt == 0L || due < now - 200_000 || due > now + 1_000_000) startedAt = now + 120_000 - info.presentationTimeUs
+                        if (due < now - 100_000 || due > now + 500_000) startedAt = now + SMOOTHING - info.presentationTimeUs
                         val wait = startedAt + info.presentationTimeUs - now
                         if (wait > 0) Thread.sleep(wait / 1000)
                     }
                     codec.releaseOutputBuffer(out, true)
+                    onFrame()
                     if (!shown) { shown = true; main.post { if (!closed) onPlaying(true) } }
                 }
             } catch (e: InterruptedException) {
@@ -146,4 +151,6 @@ class LivePlayer(
             }
         }
     }
+
+    private companion object { const val SMOOTHING = 60_000L }
 }

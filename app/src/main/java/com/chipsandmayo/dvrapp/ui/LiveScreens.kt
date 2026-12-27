@@ -37,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +66,9 @@ import com.chipsandmayo.dvrapp.Model
 import com.chipsandmayo.dvrapp.net.Camera
 import com.chipsandmayo.dvrapp.net.ServerClient
 import com.chipsandmayo.dvrapp.video.LivePlayer
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun LiveScreen(model: Model, open: (String) -> Unit) {
@@ -80,7 +84,7 @@ fun LiveScreen(model: Model, open: (String) -> Unit) {
         items(model.cameras, key = { it.id }) { camera ->
             Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(8.dp)).background(Night).clickable(onClickLabel = "Open ${camera.name}") { open(camera.id) }) {
                 // Tiles are small, so the small video is enough and keeps many cameras smooth.
-                LiveVideo(model.client!!, camera, low = true, Modifier.fillMaxSize())
+                LiveVideo(model.client!!, camera, low = true, model.showTime, Modifier.fillMaxSize())
                 CameraLabel(camera, Modifier.align(Alignment.BottomStart).padding(8.dp))
             }
         }
@@ -100,8 +104,10 @@ private fun CameraLabel(camera: Camera, modifier: Modifier = Modifier) = Row(
 
 /** One camera's video, kept in proportion, with a message whenever there's no picture. */
 @Composable
-fun LiveVideo(client: ServerClient, camera: Camera, low: Boolean, modifier: Modifier = Modifier) {
+fun LiveVideo(client: ServerClient, camera: Camera, low: Boolean, showTime: Boolean, modifier: Modifier = Modifier) {
     var playing by remember { mutableStateOf(false) }
+    // Moves on only when a frame is shown, so a frozen picture never shows the wrong time.
+    var second by remember { mutableLongStateOf(0L) }
     var ratio by remember { mutableFloatStateOf(16 / 9f) }
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
 
@@ -117,7 +123,7 @@ fun LiveVideo(client: ServerClient, camera: Camera, low: Boolean, modifier: Modi
                             private var surface: Surface? = null
                             override fun onSurfaceTextureAvailable(texture: SurfaceTexture, w: Int, h: Int) {
                                 val s = Surface(texture).also { surface = it }
-                                player = LivePlayer(client, camera.id, low, s, { vw, vh -> if (vw > 0 && vh > 0) ratio = vw.toFloat() / vh }, { playing = it })
+                                player = LivePlayer(client, camera.id, low, s, { vw, vh -> if (vw > 0 && vh > 0) ratio = vw.toFloat() / vh }, { playing = it }, { second = System.currentTimeMillis() / 1000 })
                             }
                             override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
                                 player?.close()
@@ -135,8 +141,17 @@ fun LiveVideo(client: ServerClient, camera: Camera, low: Boolean, modifier: Modi
         }
         if (!camera.live) Text(camera.message ?: "Connecting…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         else if (!playing) CircularProgressIndicator(Modifier.size(32.dp).testTag("waiting"))
+        if (showTime && camera.live && playing && second > 0) TimeStamp(second * 1000, Modifier.align(Alignment.TopEnd).padding(8.dp))
     }
 }
+
+private val Stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+@Composable
+fun TimeStamp(time: Long, modifier: Modifier = Modifier) = Text(
+    Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(Stamp),
+    modifier.background(Night.copy(alpha = .78f), RoundedCornerShape(5.dp)).padding(8.dp, 2.dp).testTag("stamp"), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+)
 
 /** One camera filling the screen. Pinch to zoom, double tap to zoom in or out. */
 @Composable
@@ -166,7 +181,7 @@ fun CameraScreen(model: Model, camera: Camera, close: () -> Unit) {
                 .pointerInput(Unit) { detectTapGestures(onTap = { controls = !controls }, onDoubleTap = { zoom = if (zoom > 1f) 1f else 3f; move = Offset.Zero }) }
                 .transformable(gestures),
         ) {
-            LiveVideo(model.client!!, camera, model.saving, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = move.x; translationY = move.y })
+            LiveVideo(model.client!!, camera, model.saving, model.showTime, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = move.x; translationY = move.y })
         }
         if (controls) Column(Modifier.safeDrawingPadding().padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

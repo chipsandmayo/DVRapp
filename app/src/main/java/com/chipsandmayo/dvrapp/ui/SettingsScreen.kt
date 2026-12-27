@@ -1,6 +1,9 @@
 package com.chipsandmayo.dvrapp.ui
 
+import android.Manifest
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -18,6 +22,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,8 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chipsandmayo.dvrapp.BuildConfig
 import com.chipsandmayo.dvrapp.Model
+import com.chipsandmayo.dvrapp.alerts.AlertService
 import com.chipsandmayo.dvrapp.net.DataSaver
 import com.chipsandmayo.dvrapp.update.UpdateManager
 import kotlinx.coroutines.CancellationException
@@ -49,6 +57,15 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 fun SettingsScreen(model: Model) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(12.dp)) {
     Text("Settings", style = MaterialTheme.typography.headlineSmall)
     Updates()
+
+    if (model.person?.alerts == true || model.alerts) AlertSettings(model)
+
+    Section("Video") {
+        Row(Modifier.fillMaxWidth().toggleable(model.showTime, role = Role.Switch) { model.chooseShowTime(it) }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text("Show the date and time")
+            Switch(model.showTime, null)
+        }
+    }
 
     Section("Data saver") {
         Text("Uses smaller video when you open one camera or a recording. The camera list always uses it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -68,6 +85,56 @@ fun SettingsScreen(model: Model) = Column(Modifier.fillMaxSize().verticalScroll(
             OutlinedButton({ model.signOut() }) { Text("Sign out") }
         }
     }
+}
+
+/** Turns alerts on, asking Android for what that needs. */
+@Composable
+private fun rememberAlertsOn(model: Model): () -> Unit {
+    val context = LocalContext.current
+    fun on() { model.chooseAlerts(true); if (AlertService.canBeCutOff(context)) AlertService.askToStayOn(context) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) on() }
+    return { if (AlertService.allowed(context)) on() else ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+}
+
+@Composable
+fun AlertsOffer(model: Model) {
+    val on = rememberAlertsOn(model)
+    Column(Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp)) {
+        Section("Get an alert when something moves?") {
+            Text("Your phone shows which camera saw movement, with a picture, even when the app is closed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(on) { Text("Turn on alerts") }
+                OutlinedButton({ model.chooseAlerts(false) }) { Text("Not now") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlertSettings(model: Model) = Section("Motion alerts") {
+    val context = LocalContext.current
+    val on = rememberAlertsOn(model)
+    val connected by AlertService.connected.collectAsStateWithLifecycle()
+    var allowed by remember { mutableStateOf(AlertService.allowed(context)) }
+    var cutOff by remember { mutableStateOf(AlertService.canBeCutOff(context)) }
+    LifecycleResumeEffect(Unit) { allowed = AlertService.allowed(context); cutOff = AlertService.canBeCutOff(context); onPauseOrDispose { } }
+
+    Row(Modifier.fillMaxWidth().toggleable(model.alerts, role = Role.Switch) { if (it) on() else model.chooseAlerts(false) }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text("Alert me when something moves")
+        Switch(model.alerts, null)
+    }
+    if (model.alerts) {
+        Text(if (connected) "Connected. Alerts arrive even when the app is closed." else "Connecting to the server…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!allowed) {
+            Text("Notifications are blocked for CameraDVR on this phone.", color = MaterialTheme.colorScheme.error)
+            OutlinedButton({ context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { Text("Open notification settings") }
+        }
+        if (cutOff) {
+            Text("Android may delay alerts to save battery while the phone is lying still.", color = MaterialTheme.colorScheme.error)
+            OutlinedButton({ AlertService.askToStayOn(context) }) { Text("Allow alerts at any time") }
+        }
+    }
+    Text("Which cameras send alerts is set in CameraDVR on the DVR PC.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

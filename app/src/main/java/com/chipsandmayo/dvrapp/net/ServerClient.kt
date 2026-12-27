@@ -29,7 +29,7 @@ import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
 data class Camera(val id: String, val name: String, val dvr: String, val live: Boolean, val recording: Boolean, val armed: Boolean, val moving: Boolean, val message: String?)
-data class Person(val name: String, val admin: Boolean, val recordings: Boolean)
+data class Person(val name: String, val admin: Boolean, val recordings: Boolean, val alerts: Boolean)
 data class Status(val person: Person, val cameras: List<Camera>)
 data class Clip(val file: String, val start: Long, val seconds: Double, val inProgress: Boolean) { val end get() = start + (seconds * 1000).toLong() }
 
@@ -118,7 +118,7 @@ class ServerClient(private val addresses: List<String>, private val fingerprint:
             Camera(it.getString("id"), it.getString("name"), it.optString("dvr"), it.optString("state") == "live", it.optBoolean("recording"), it.optBoolean("armed"),
                 it.optBoolean("moving"), if (it.isNull("message")) null else it.optString("message"))
         }
-        return Status(Person(user.getString("name"), user.optBoolean("admin"), user.optBoolean("recordings")), cameras)
+        return Status(Person(user.getString("name"), user.optBoolean("admin"), user.optBoolean("recordings"), user.optBoolean("alerts")), cameras)
     }
 
     /** Recordings between two times, by camera. */
@@ -133,6 +133,17 @@ class ServerClient(private val addresses: List<String>, private val fingerprint:
 
     fun openLive(camera: String, low: Boolean, listener: WebSocketListener): WebSocket =
         http.newWebSocket(Request.Builder().url(url("cameras/$camera/live?low=$low")).header("Authorization", "Bearer $token").build(), listener)
+
+    /** The picture that goes with an alert, or null if there isn't one. */
+    suspend fun picture(alert: Long): ByteArray? = withContext(Dispatchers.IO) {
+        try { http.newCall(Request.Builder().url(url("alerts/$alert/picture")).header("Authorization", "Bearer $token").build()).execute().use { if (it.isSuccessful) it.body?.bytes() else null } }
+        catch (e: IOException) { null }
+    }
+
+    /** Stays silent until something moves, so pings that would keep waking the phone are turned off. */
+    fun openAlerts(after: Long?, listener: WebSocketListener): WebSocket =
+        http.newBuilder().pingInterval(0, TimeUnit.SECONDS).build()
+            .newWebSocket(Request.Builder().url(url("alerts/live" + if (after != null) "?after=$after" else "")).header("Authorization", "Bearer $token").build(), listener)
 
     companion object {
         private val JSON = "application/json".toMediaType()

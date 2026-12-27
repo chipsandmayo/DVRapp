@@ -74,8 +74,36 @@ class WalkThroughTest {
         device.findObjects(By.text("Sign in")).last().click()
 
         find("Front door")
+        find("Get an alert when something moves?")
+        shot("3-offer")
+        tap("Turn on alerts")
+        // Android asks two things: whether to show notifications, and whether to stay on in the background.
+        find("send you notifications")
+        device.findObject(By.res("com.android.permissioncontroller:id/permission_allow_button")).click()
+        find("run in background")
+        device.findObject(By.res("android:id/button1")).click()
+        device.wait(Until.gone(By.text("Turn on alerts")), 5000)
+
         assertPlaying(2, "camera list")
+        val year = java.time.Year.now().toString()
+        find("$year-")
         shot("3-live")
+
+        // The alert, with its picture, while the app is closed.
+        device.pressHome()
+        Thread.sleep(6000)
+        device.openNotification()
+        find("Movement at Front door", 30)
+        find("Motion alerts are on")
+        Thread.sleep(2500)
+        shot("8-alert")
+        find("Movement at Front door").click()
+        device.wait(Until.gone(By.textContains("Movement at")), 5000)
+        find("Front door")
+        assertPlaying(1, "camera opened from the alert")
+        device.pressBack()
+        find("Garage")
+        assertPlaying(2, "camera list again")
 
         tap("Front door")
         device.wait(Until.gone(By.text("Settings")), 5000)
@@ -102,6 +130,15 @@ class WalkThroughTest {
         Thread.sleep(4000)
         assertTrue("playback should move on from $first", find("playing ").text != first)
         shot("5-recordings")
+
+        // What the "See recording" button on an alert does.
+        InstrumentationRegistry.getInstrumentation().run {
+            context.startActivity(targetContext.packageManager.getLaunchIntentForPackage(targetContext.packageName)!!.putExtra("camera", "d.door").putExtra("time", System.currentTimeMillis() - 9 * 60_000 - 40_000))
+        }
+        Thread.sleep(4000)
+        val opened = find("playing ").text
+        assertTrue("should play from the time of the alert, not $opened", opened.contains("playing") && opened != first)
+        shot("5b-from-alert")
 
         tap("Settings")
         find("Installed version")
