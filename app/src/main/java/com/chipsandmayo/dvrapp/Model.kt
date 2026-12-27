@@ -139,9 +139,29 @@ class Model(app: Application) : AndroidViewModel(app) {
 
     fun chooseDataSaver(value: DataSaver) { saved.dataSaver = value; dataSaver = value }
 
+    /** True while waiting for the DVR to confirm a change. */
+    var switching by mutableStateOf(false)
+        private set
+    var switchProblem by mutableStateOf<String?>(null)
+        private set
+
+    /** Turns motion alerts on or off on the DVR, for one camera or all of them. */
+    fun setAlerts(on: Boolean, camera: String? = null) {
+        val c = client ?: return
+        if (switching) return
+        switching = true; switchProblem = null
+        viewModelScope.launch {
+            try { c.setAlerts(on, camera); refresh() }
+            catch (e: IOException) { switchProblem = if (e is ServerException) e.message else "Couldn't reach the server, so check whether it changed." }
+            finally { switching = false }
+        }
+    }
+
     /** Keeps the camera list up to date while the app is open. */
-    suspend fun keepUpToDate() {
-        while (true) {
+    suspend fun keepUpToDate() { while (true) { refresh(); delay(2000) } }
+
+    private suspend fun refresh() {
+        run {
             val c = client
             if (stage == Stage.Ready && c != null) {
                 try {
@@ -157,7 +177,6 @@ class Model(app: Application) : AndroidViewModel(app) {
                     if (e.status == 401 && c === client && stage == Stage.Ready) { saved.token = null; clear(); stage = Stage.SignIn } else problem = e.message
                 } catch (e: IOException) { problem = "Can't reach the server. Trying again." }
             }
-            delay(2000)
         }
     }
 }

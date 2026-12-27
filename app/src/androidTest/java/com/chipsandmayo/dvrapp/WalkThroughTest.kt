@@ -115,6 +115,31 @@ class WalkThroughTest {
         assertPlaying(1, "H.265 camera")
         device.pressBack()
 
+        // Turning alerts off and on: for everything, from the reminder on the phone, and for one camera.
+        find("Alerts are ON")
+        shot("9-on")
+        tap("Alerts are ON")
+        find("by Anna")
+        find("Alerts are OFF")
+        shot("9-off")
+        device.openNotification()
+        find("Motion alerts are off")
+        Thread.sleep(1000)
+        shot("9-reminder")
+        if (device.findObject(By.text("Turn on")) == null) find("Motion alerts are off").parent?.let { device.findObjects(By.desc("Expand")).firstOrNull()?.click() }
+        tap("Turn on")
+        assertTrue("the reminder should go", device.wait(Until.gone(By.text("Motion alerts are off")), 8000))
+        device.pressBack()
+        find("Alerts are ON")
+        tap("Garage")
+        tap("Alerts ON")
+        find("Alerts OFF")
+        shot("9-camera")
+        device.pressBack()
+        find("Alerts are OFF on 1 of 2 cameras")
+        tap("Alerts are OFF on 1 of 2 cameras")
+        find("Alerts are ON")
+
         // Leaving and coming back must bring the video back.
         find("Front door")
         device.pressHome()

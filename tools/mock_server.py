@@ -29,9 +29,27 @@ async def login(r):
 async def logout(r): return web.Response(status=204)
 
 
+OFF = {}
+LISTENING = set()
+
+
+def state():
+    off = [v for v in OFF.values() if v]
+    return {"state": "off" if off else "on", "off": len(off), "of": 2, "since": max(off) if off else None, "by": "Anna" if off else None, "canSwitch": True}
+
+
+async def motion(r):
+    body = await r.json()
+    print("MOTION", body, flush=True)
+    for c in body["cameras"] or ["d.door", "d.garage"]: OFF[c] = None if body["on"] else now().isoformat().replace("+00:00", "Z")
+    for ws in list(LISTENING): await ws.send_json(state())
+    return web.Response(status=204)
+
+
 async def status(r):
-    def cam(id, name, **more): return {"id": id, "name": name, "dvr": "Home", "state": "live", "message": None, "recording": False, "armed": False, "moving": False, **more}
-    return web.json_response({"user": {"id": "1", "name": "Anna", "admin": False, "recordings": True, "alerts": True}, "dvrs": 1,
+    def cam(id, name, **more): return {"id": id, "name": name, "dvr": "Home", "state": "live", "message": None, "recording": False, "armed": False, "moving": False,
+                                      "switchable": id != "d.shed", "alertsOn": OFF.get(id) is None, "offSince": OFF.get(id), "offBy": "Anna" if OFF.get(id) else None, **more}
+    return web.json_response({"user": {"id": "1", "name": "Anna", "admin": False, "recordings": True, "alerts": True, "canSwitch": True}, "dvrs": 1,
                               "cameras": [cam("d.door", "Front door", recording=True), cam("d.garage", "Garage", armed=True),
                                           cam("d.shed", "Shed", state="error", message="The camera didn't answer in time.")]})
 
@@ -74,11 +92,14 @@ async def alerts(r):
     ws = web.WebSocketResponse()
     await ws.prepare(r)
     await ws.send_json({"newest": 7})
+    await ws.send_json(state())
+    LISTENING.add(ws)
     async def later():
         await asyncio.sleep(6)
         if int(r.query.get("after", 7)) <= 7: await ws.send_json({"id": 8, "camera": "d.door", "name": "Front door", "at": (now() - datetime.timedelta(seconds=150)).isoformat().replace("+00:00", "Z")})
     task = asyncio.create_task(later())
     async for _ in ws: pass
+    LISTENING.discard(ws)
     task.cancel()
     return ws
 
@@ -99,7 +120,7 @@ async def recording(r): return web.FileResponse("samples/clip.mp4")
 
 app = web.Application(middlewares=[check])
 app.add_routes([web.get("/api/session", session), web.post("/api/login", login), web.post("/api/logout", logout), web.get("/api/status", status), web.get("/api/cameras/{key}/live", live),
-                web.get("/api/alerts/live", alerts), web.get("/api/alerts/{id}/picture", picture), web.get("/api/recordings", recordings), web.get("/api/recordings/{key}/{file}", recording), web.get("/api/recordings/{key}/{file}/convert", recording)])
+                web.put("/api/motion", motion), web.get("/api/alerts/live", alerts), web.get("/api/alerts/{id}/picture", picture), web.get("/api/recordings", recordings), web.get("/api/recordings/{key}/{file}", recording), web.get("/api/recordings/{key}/{file}/convert", recording)])
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 tls.load_cert_chain("samples/cert.pem", "samples/key.pem")
 web.run_app(app, port=8443, ssl_context=tls, print=None)

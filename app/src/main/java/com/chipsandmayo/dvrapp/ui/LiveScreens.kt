@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -100,6 +101,7 @@ private fun CameraLabel(camera: Camera, modifier: Modifier = Modifier) = Row(
         Box(Modifier.size(9.dp).background(Rec, CircleShape))
         Text(if (camera.moving) "Rec, motion" else "Rec", color = MaterialTheme.colorScheme.error)
     } else if (camera.live && camera.armed) Text("Waiting for motion", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (camera.switchable && !camera.alertsOn) Text("Alerts off", Modifier.background(Off, RoundedCornerShape(4.dp)).padding(6.dp, 0.dp), color = Color.White)
 }
 
 /** One camera's video, kept in proportion, with a message whenever there's no picture. */
@@ -186,7 +188,8 @@ fun CameraScreen(model: Model, camera: Camera, close: () -> Unit) {
         if (controls) Column(Modifier.safeDrawingPadding().padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(close, Modifier.background(Night.copy(alpha = .78f), CircleShape)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                CameraLabel(camera)
+                CameraLabel(camera, Modifier.weight(1f, fill = false))
+                CameraSwitch(model, camera)
             }
         }
     }

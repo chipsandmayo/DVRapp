@@ -62,6 +62,7 @@ class AlertService : Service() {
     private val retry = Channel<Unit>(Channel.CONFLATED)
     private var socket: WebSocket? = null
     @Volatile private var lastHeard = 0L
+    @Volatile private var off = false
 
     private val watcher = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) { socket?.cancel(); retry.trySend(Unit) }
@@ -79,6 +80,7 @@ class AlertService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == TURN_ON) scope.launch { turnOn() }
         // A check every quarter of an hour, in case the connection died without a word.
         if (lastHeard > 0 && SystemClock.elapsedRealtime() - lastHeard > 10 * 60_000) { socket?.cancel(); retry.trySend(Unit) }
         getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 15 * 60_000, checkUp(this))
@@ -91,6 +93,7 @@ class AlertService : Service() {
         socket?.cancel()
         scope.cancel()
         connected.value = false
+        notifications.cancel(REMINDER)
         super.onDestroy()
     }
 
@@ -130,6 +133,7 @@ class AlertService : Service() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 lastHeard = SystemClock.elapsedRealtime()
                 val json = JSONObject(text)
+                if (json.has("state")) { switched(json); return }
                 if (json.has("newest")) {
                     val newest = json.getLong("newest")
                     // The first time, only new movement counts. A lower number means the server was set up afresh.
@@ -146,6 +150,35 @@ class AlertService : Service() {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { ended.complete(Unit) }
         })
         ended.await()
+    }
+
+    /** While alerts are off, a red reminder stays on the phone, so they aren't forgotten. */
+    @SuppressLint("MissingPermission")
+    private fun switched(json: JSONObject) {
+        off = json.getString("state") == "off"
+        notifications.notify(ONGOING, ongoing("Waiting for movement"))
+        if (!off) { notifications.cancel(REMINDER); return }
+        val count = json.getInt("off")
+        val of = json.getInt("of")
+        val at = if (json.isNull("since")) null else Instant.parse(json.getString("since")).toEpochMilli()
+        val by = if (json.isNull("by")) null else json.getString("by")
+        remind(if (count < of) "Motion alerts are off on $count of $of cameras" else "Motion alerts are off", if (by != null) "Turned off by $by" else "", at, json.optBoolean("canSwitch"))
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun remind(title: String, text: String, at: Long?, button: Boolean) {
+        val builder = NotificationCompat.Builder(this, SWITCHED).setSmallIcon(R.drawable.ic_camera).setColor(0xFFC2362A.toInt()).setColorized(true)
+            .setContentTitle(title).setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open(null, null, -1))
+        if (at != null) builder.setWhen(at).setShowWhen(true)
+        if (button) builder.addAction(0, "Turn on", PendingIntent.getForegroundService(this, 1, Intent(this, AlertService::class.java).setAction(TURN_ON), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        if (allowed(this)) notifications.notify(REMINDER, builder.build())
+    }
+
+    private suspend fun turnOn() {
+        val saved = Saved(this)
+        val client = ServerClient(saved.addresses, saved.fingerprint).also { it.token = saved.token }
+        // The reminder goes away when the server confirms the change.
+        try { client.setAlerts(true, null) } catch (e: IOException) { remind("Motion alerts are still off", if (e is ServerException) e.message ?: "" else "Couldn't reach the server. Try again.", null, true) }
     }
 
     /** Shows the alert at once, then adds the picture when it arrives. */
@@ -188,7 +221,7 @@ class AlertService : Service() {
     }
 
     private fun ongoing(text: String): Notification = NotificationCompat.Builder(this, RUNNING)
-        .setSmallIcon(R.drawable.ic_camera).setColor(0xFF7FD6C2.toInt()).setContentTitle("Motion alerts are on").setContentText(text)
+        .setSmallIcon(R.drawable.ic_camera).setColor(if (off) 0xFFC2362A.toInt() else 0xFF1B7A50.toInt()).setContentTitle(if (off) "Motion alerts are turned off" else "Motion alerts are on").setContentText(if (off) "Still connected to the server" else text)
         .setOngoing(true).setShowWhen(false).setPriority(NotificationCompat.PRIORITY_MIN)
         .setContentIntent(open(null, null, -1)).build()
 
@@ -197,12 +230,16 @@ class AlertService : Service() {
         const val TIME = "time"
         private const val MOTION = "motion"
         private const val RUNNING = "running"
+        private const val SWITCHED = "switched"
+        private const val TURN_ON = "turn on"
         private const val ONGOING = 1
+        private const val REMINDER = 3
 
         val connected = MutableStateFlow(false)
 
         private fun createChannels(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
             NotificationChannel(MOTION, "Movement", NotificationManager.IMPORTANCE_HIGH).apply { description = "When a camera sees something move" },
+            NotificationChannel(SWITCHED, "Alerts turned off", NotificationManager.IMPORTANCE_LOW).apply { description = "A silent reminder that stays while alerts are off" },
             NotificationChannel(RUNNING, "Staying connected", NotificationManager.IMPORTANCE_MIN).apply { description = "Shown while the app listens for movement. You can turn this one off." },
         ))
 

@@ -10,6 +10,7 @@ Android app for watching your cameras through CameraDVR Server.
 - Shows all the cameras you're allowed to see, live. Tap one to fill the screen, and pinch to zoom
 - Plays recordings, if the server lets you
 - Alerts you when something moves, with a picture, even when the app is closed
+- Has a green and red switch for turning motion alerts on and off on the DVR
 - Uses smaller video on mobile data
 - Updates itself from **Settings > Check for updates**
 
@@ -23,6 +24,10 @@ Android app for watching your cameras through CameraDVR Server.
 
 Needs CameraDVR 0.4 on the DVR and CameraDVR Server 0.2. Administrators get alerts once they turn them on in the app.
 For anyone else, tick **Gets motion alerts** on the server under **People**. Which cameras send them is set on the DVR.
+
+**Turning alerts on and off** needs CameraDVR 0.5 and CameraDVR Server 0.3. The switch works on the DVR itself, so it applies to
+everyone's phone. While alerts are off, a silent red reminder stays on the phone. Administrators can use the switch; for anyone
+else, tick **Can turn motion alerts on and off** on the server under **People**.
 
 The phone keeps its own connection to your server, so alerts only arrive while it can reach the server. Away from home that
 needs the server's internet address in the app. Android shows a small "Motion alerts are on" notification while this runs.

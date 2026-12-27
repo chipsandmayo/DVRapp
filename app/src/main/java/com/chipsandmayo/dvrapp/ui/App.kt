@@ -32,6 +32,8 @@ import com.chipsandmayo.dvrapp.Stage
 
 val Rec = Color(0xFFFF6B4A)
 val Night = Color(0xFF060D0F)
+val On = Color(0xFF1B7A50)
+val Off = Color(0xFFC2362A)
 
 // The same colours as the DVR and the server.
 private val Colours = darkColorScheme(
@@ -97,6 +99,7 @@ private fun Home(model: Model) {
         Column(Modifier.padding(space).fillMaxSize()) {
             model.problem?.let { Text(it, Modifier.fillMaxWidth().background(Color(0xFF46351A)).padding(16.dp, 10.dp), color = Color(0xFFFFE2AE)) }
             if (tab == Tab.Live && model.offerAlerts && model.person?.alerts == true) AlertsOffer(model)
+            if (tab == Tab.Live) AlertsSwitch(model)
             when (tab) {
                 Tab.Live -> LiveScreen(model) { open = it }
                 Tab.Recordings -> RecordingsScreen(model)
