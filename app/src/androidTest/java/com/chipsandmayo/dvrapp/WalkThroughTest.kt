@@ -126,7 +126,8 @@ class WalkThroughTest {
         find("Motion alerts are off")
         Thread.sleep(1000)
         shot("9-reminder")
-        if (device.findObject(By.text("Turn on")) == null) find("Motion alerts are off").parent?.let { device.findObjects(By.desc("Expand")).firstOrNull()?.click() }
+        // Android may fold it up, so open it before looking for the button.
+        if (device.wait(Until.hasObject(By.text("Turn on")), 1500) != true) device.findObjects(By.desc("Expand")).firstOrNull()?.click()
         tap("Turn on")
         assertTrue("the reminder should go", device.wait(Until.gone(By.text("Motion alerts are off")), 8000))
         device.pressBack()
