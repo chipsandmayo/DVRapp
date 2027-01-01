@@ -146,12 +146,17 @@ class Model(app: Application) : AndroidViewModel(app) {
         private set
 
     /** Turns motion alerts on or off on the DVR, for one camera or all of them. */
-    fun setAlerts(on: Boolean, camera: String? = null) {
+    fun setAlerts(on: Boolean, camera: String? = null) = flip { it.setAlerts(on, camera) }
+
+    /** Pauses recording on the DVR or starts it again. */
+    fun setRecording(on: Boolean, camera: String? = null) = flip { it.setRecording(on, camera) }
+
+    private fun flip(change: suspend (ServerClient) -> Unit) {
         val c = client ?: return
         if (switching) return
         switching = true; switchProblem = null
         viewModelScope.launch {
-            try { c.setAlerts(on, camera); refresh() }
+            try { change(c); refresh() }
             catch (e: IOException) { switchProblem = if (e is ServerException) e.message else "Couldn't reach the server, so check whether it changed." }
             finally { switching = false }
         }

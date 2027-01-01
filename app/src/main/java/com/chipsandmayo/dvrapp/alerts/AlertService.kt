@@ -80,7 +80,7 @@ class AlertService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == TURN_ON) scope.launch { turnOn() }
+        if (intent?.action == TURN_ON || intent?.action == RESUME) scope.launch { turnOn(intent.action == RESUME) }
         // A check every quarter of an hour, in case the connection died without a word.
         if (lastHeard > 0 && SystemClock.elapsedRealtime() - lastHeard > 10 * 60_000) { socket?.cancel(); retry.trySend(Unit) }
         getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 15 * 60_000, checkUp(this))
@@ -151,23 +151,31 @@ class AlertService : Service() {
         ended.await()
     }
 
-    /** While alerts are off, this service's own notification turns into a red reminder, so they aren't forgotten. */
+    /** While alerts are off or recording is paused, this service's own notification turns into a red reminder, so it isn't forgotten. */
     private fun switched(json: JSONObject) {
-        val count = json.getInt("off")
-        val of = json.getInt("of")
-        off = if (json.getString("state") != "off") null else Off(
-            if (count < of) "Motion alerts are off on $count of $of cameras" else "Motion alerts are off",
-            if (json.isNull("by")) "" else "Turned off by ${json.getString("by")}",
-            if (json.isNull("since")) null else Instant.parse(json.getString("since")).toEpochMilli(), json.optBoolean("canSwitch"),
+        fun time(name: String) = if (json.isNull(name)) null else Instant.parse(json.getString(name)).toEpochMilli()
+        fun some(count: Int, of: Int) = if (count < of) " on $count of $of cameras" else ""
+        val alerts = json.getInt("off")
+        val paused = json.optInt("paused")
+        val who = listOf(if (alerts > 0) "by" else "", if (paused > 0) "pausedBy" else "").filter { it.isNotEmpty() && !json.isNull(it) }.map { json.getString(it) }.distinct()
+        off = if (alerts + paused == 0) null else Off(
+            when {
+                paused == 0 -> "Motion alerts are off" + some(alerts, json.getInt("of"))
+                alerts == 0 -> "Recording is paused" + some(paused, json.getInt("pausedOf"))
+                else -> "Alerts are off and recording is paused"
+            },
+            if (who.isEmpty()) "" else "By ${who.joinToString(" and ")}",
+            listOfNotNull(if (alerts > 0) time("since") else null, if (paused > 0) time("pausedSince") else null).maxOrNull(),
+            alerts > 0 && json.optBoolean("canSwitch"), paused > 0 && json.optBoolean("canPause"),
         )
         notifications.notify(ONGOING, ongoing(off?.text ?: "Waiting for movement"))
     }
 
-    private suspend fun turnOn() {
+    private suspend fun turnOn(recording: Boolean) {
         val saved = Saved(this)
         val client = ServerClient(saved.addresses, saved.fingerprint).also { it.token = saved.token }
         // The reminder goes away when the server confirms the change.
-        try { client.setAlerts(true, null) }
+        try { if (recording) client.setRecording(true, null) else client.setAlerts(true, null) }
         catch (e: IOException) { notifications.notify(ONGOING, ongoing(if (e is ServerException) e.message ?: "The server refused" else "Couldn't reach the server. Try again.")) }
     }
 
@@ -219,11 +227,13 @@ class AlertService : Service() {
             .setPriority(if (off == null) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_LOW)
             .setContentIntent(open(null, null, -1))
         off?.since?.let { builder.setWhen(it) }
-        if (off?.canSwitch == true) builder.addAction(0, "Turn on", PendingIntent.getForegroundService(this, 1, Intent(this, AlertService::class.java).setAction(TURN_ON), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        fun button(text: String, action: String) = builder.addAction(0, text, PendingIntent.getForegroundService(this, 1, Intent(this, AlertService::class.java).setAction(action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        if (off?.canSwitch == true) button("Turn alerts on", TURN_ON)
+        if (off?.canPause == true) button("Resume recording", RESUME)
         return builder.build()
     }
 
-    private class Off(val title: String, val text: String, val since: Long?, val canSwitch: Boolean)
+    private class Off(val title: String, val text: String, val since: Long?, val canSwitch: Boolean, val canPause: Boolean)
 
     companion object {
         const val CAMERA = "camera"
@@ -232,13 +242,14 @@ class AlertService : Service() {
         private const val RUNNING = "running"
         private const val SWITCHED = "switched"
         private const val TURN_ON = "turn on"
+        private const val RESUME = "resume"
         private const val ONGOING = 1
 
         val connected = MutableStateFlow(false)
 
         private fun createChannels(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
             NotificationChannel(MOTION, "Movement", NotificationManager.IMPORTANCE_HIGH).apply { description = "When a camera sees something move" },
-            NotificationChannel(SWITCHED, "Alerts turned off", NotificationManager.IMPORTANCE_LOW).apply { description = "A silent reminder that stays while alerts are off" },
+            NotificationChannel(SWITCHED, "Alerts off or recording paused", NotificationManager.IMPORTANCE_LOW).apply { description = "A silent reminder that stays while alerts are off or recording is paused" },
             NotificationChannel(RUNNING, "Staying connected", NotificationManager.IMPORTANCE_MIN).apply { description = "Shown while the app listens for movement. You can turn this one off." },
         ))
 

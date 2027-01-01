@@ -99,7 +99,7 @@ private fun Home(model: Model) {
         Column(Modifier.padding(space).fillMaxSize()) {
             model.problem?.let { Text(it, Modifier.fillMaxWidth().background(Color(0xFF46351A)).padding(16.dp, 10.dp), color = Color(0xFFFFE2AE)) }
             if (tab == Tab.Live && model.offerAlerts && model.person?.alerts == true) AlertsOffer(model)
-            if (tab == Tab.Live) AlertsSwitch(model)
+            if (tab == Tab.Live) Switches(model)
             when (tab) {
                 Tab.Live -> LiveScreen(model) { open = it }
                 Tab.Recordings -> RecordingsScreen(model)

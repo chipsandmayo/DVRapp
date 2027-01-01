@@ -101,8 +101,12 @@ private fun CameraLabel(camera: Camera, modifier: Modifier = Modifier, showSwitc
         Box(Modifier.size(9.dp).background(Rec, CircleShape))
         Text(if (camera.moving) "Rec, motion" else "Rec", color = MaterialTheme.colorScheme.error)
     } else if (camera.live && camera.armed) Text("Waiting for motion", Modifier.weight(2f, fill = false), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    if (showSwitch && camera.switchable && !camera.alertsOn) Text("Alerts off", Modifier.background(Off, RoundedCornerShape(4.dp)).padding(6.dp, 0.dp), color = Color.White)
+    if (showSwitch && camera.switchable && !camera.alertsOn) Chip("Alerts off")
+    if (showSwitch && camera.pausable && camera.paused) Chip("Paused")
 }
+
+@Composable
+private fun Chip(text: String) = Text(text, Modifier.background(Off, RoundedCornerShape(4.dp)).padding(6.dp, 0.dp), color = Color.White, maxLines = 1)
 
 /** One camera's video, kept in proportion, with a message whenever there's no picture. */
 @Composable
@@ -189,8 +193,8 @@ fun CameraScreen(model: Model, camera: Camera, close: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(close, Modifier.background(Night.copy(alpha = .78f), CircleShape)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 CameraLabel(camera, Modifier.weight(1f, fill = false), showSwitch = false)
-                CameraSwitch(model, camera)
             }
+            CameraSwitches(model, camera)
         }
     }
 }

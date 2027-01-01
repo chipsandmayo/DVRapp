@@ -30,27 +30,31 @@ async def logout(r): return web.Response(status=204)
 
 
 OFF = {}
+PAUSED = {}
 LISTENING = set()
 
 
 def state():
     off = [v for v in OFF.values() if v]
-    return {"state": "off" if off else "on", "off": len(off), "of": 2, "since": max(off) if off else None, "by": "Anna" if off else None, "canSwitch": True}
+    return {"state": "off" if off else "on", "off": len(off), "of": 2, "since": max(off) if off else None, "by": "Anna" if off else None, "canSwitch": True,
+            "paused": len([v for v in PAUSED.values() if v]), "pausedOf": 2, "pausedSince": max([v for v in PAUSED.values() if v], default=None), "pausedBy": "Anna" if any(PAUSED.values()) else None, "canPause": True}
 
 
 async def motion(r):
     body = await r.json()
-    print("MOTION", body, flush=True)
-    for c in body["cameras"] or ["d.door", "d.garage"]: OFF[c] = None if body["on"] else now().isoformat().replace("+00:00", "Z")
+    print("SWITCH", r.path, body, flush=True)
+    which = PAUSED if r.path.endswith("recording") else OFF
+    for c in body["cameras"] or ["d.door", "d.garage"]: which[c] = None if body["on"] else now().isoformat().replace("+00:00", "Z")
     for ws in list(LISTENING): await ws.send_json(state())
     return web.Response(status=204)
 
 
 async def status(r):
     def cam(id, name, **more): return {"id": id, "name": name, "dvr": "Home", "state": "live", "message": None, "recording": False, "armed": False, "moving": False,
-                                      "switchable": id != "d.shed", "alertsOn": OFF.get(id) is None, "offSince": OFF.get(id), "offBy": "Anna" if OFF.get(id) else None, **more}
-    return web.json_response({"user": {"id": "1", "name": "Anna", "admin": False, "recordings": True, "alerts": True, "canSwitch": True}, "dvrs": 1,
-                              "cameras": [cam("d.door", "Front door", recording=True), cam("d.garage", "Garage", armed=True),
+                                      "switchable": id != "d.shed", "alertsOn": OFF.get(id) is None, "offSince": OFF.get(id), "offBy": "Anna" if OFF.get(id) else None,
+                                      "pausable": id != "d.shed", "paused": PAUSED.get(id) is not None, "pausedSince": PAUSED.get(id), "pausedBy": "Anna" if PAUSED.get(id) else None, **more}
+    return web.json_response({"user": {"id": "1", "name": "Anna", "admin": False, "recordings": True, "alerts": True, "canSwitch": True, "canPause": True}, "dvrs": 1,
+                              "cameras": [cam("d.door", "Front door", recording=PAUSED.get("d.door") is None), cam("d.garage", "Garage", armed=PAUSED.get("d.garage") is None),
                                           cam("d.shed", "Shed", state="error", message="The camera didn't answer in time.")]})
 
 
@@ -120,7 +124,7 @@ async def recording(r): return web.FileResponse("samples/clip.mp4")
 
 app = web.Application(middlewares=[check])
 app.add_routes([web.get("/api/session", session), web.post("/api/login", login), web.post("/api/logout", logout), web.get("/api/status", status), web.get("/api/cameras/{key}/live", live),
-                web.put("/api/motion", motion), web.get("/api/alerts/live", alerts), web.get("/api/alerts/{id}/picture", picture), web.get("/api/recordings", recordings), web.get("/api/recordings/{key}/{file}", recording), web.get("/api/recordings/{key}/{file}/convert", recording)])
+                web.put("/api/motion", motion), web.put("/api/recording", motion), web.get("/api/alerts/live", alerts), web.get("/api/alerts/{id}/picture", picture), web.get("/api/recordings", recordings), web.get("/api/recordings/{key}/{file}", recording), web.get("/api/recordings/{key}/{file}/convert", recording)])
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 tls.load_cert_chain("samples/cert.pem", "samples/key.pem")
 web.run_app(app, port=8443, ssl_context=tls, print=None)

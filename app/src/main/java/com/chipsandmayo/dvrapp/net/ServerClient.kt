@@ -30,8 +30,10 @@ import javax.net.ssl.X509TrustManager
 
 data class Camera(val id: String, val name: String, val dvr: String, val live: Boolean, val recording: Boolean, val armed: Boolean, val moving: Boolean, val message: String?,
     /** Whether this camera has motion alerts that can be turned on and off, and what they're set to. */
-    val switchable: Boolean, val alertsOn: Boolean, val offSince: Long?, val offBy: String?)
-data class Person(val name: String, val admin: Boolean, val recordings: Boolean, val alerts: Boolean, val canSwitch: Boolean)
+    val switchable: Boolean, val alertsOn: Boolean, val offSince: Long?, val offBy: String?,
+    /** The same for recording, which can be paused on any camera that records. */
+    val pausable: Boolean, val paused: Boolean, val pausedSince: Long?, val pausedBy: String?)
+data class Person(val name: String, val admin: Boolean, val recordings: Boolean, val alerts: Boolean, val canSwitch: Boolean, val canPause: Boolean)
 data class Status(val person: Person, val cameras: List<Camera>)
 data class Clip(val file: String, val start: Long, val seconds: Double, val inProgress: Boolean) { val end get() = start + (seconds * 1000).toLong() }
 
@@ -119,14 +121,20 @@ class ServerClient(private val addresses: List<String>, private val fingerprint:
         val cameras = json.getJSONArray("cameras").objects().map {
             Camera(it.getString("id"), it.getString("name"), it.optString("dvr"), it.optString("state") == "live", it.optBoolean("recording"), it.optBoolean("armed"),
                 it.optBoolean("moving"), if (it.isNull("message")) null else it.optString("message"),
-                it.optBoolean("switchable"), it.optBoolean("alertsOn"), if (it.isNull("offSince")) null else Instant.parse(it.getString("offSince")).toEpochMilli(), if (it.isNull("offBy")) null else it.optString("offBy"))
+                it.optBoolean("switchable"), it.optBoolean("alertsOn"), if (it.isNull("offSince")) null else Instant.parse(it.getString("offSince")).toEpochMilli(), if (it.isNull("offBy")) null else it.optString("offBy"),
+                it.optBoolean("pausable"), it.optBoolean("paused"), if (it.isNull("pausedSince")) null else Instant.parse(it.getString("pausedSince")).toEpochMilli(), if (it.isNull("pausedBy")) null else it.optString("pausedBy"))
         }
-        return Status(Person(user.getString("name"), user.optBoolean("admin"), user.optBoolean("recordings"), user.optBoolean("alerts"), user.optBoolean("canSwitch")), cameras)
+        return Status(Person(user.getString("name"), user.optBoolean("admin"), user.optBoolean("recordings"), user.optBoolean("alerts"), user.optBoolean("canSwitch"), user.optBoolean("canPause")), cameras)
     }
 
     /** Turns motion alerts on or off, for one camera or for all of them. Returns once the DVR has confirmed it. */
-    suspend fun setAlerts(on: Boolean, camera: String?) {
-        request("PUT", "motion", JSONObject().put("on", on).put("cameras", if (camera == null) JSONObject.NULL else JSONArray(listOf(camera))))
+    suspend fun setAlerts(on: Boolean, camera: String?) = flip("motion", on, camera)
+
+    /** Starts recording again or pauses it, in the same way. */
+    suspend fun setRecording(on: Boolean, camera: String?) = flip("recording", on, camera)
+
+    private suspend fun flip(path: String, on: Boolean, camera: String?) {
+        request("PUT", path, JSONObject().put("on", on).put("cameras", if (camera == null) JSONObject.NULL else JSONArray(listOf(camera))))
     }
 
     /** Recordings between two times, by camera. */
